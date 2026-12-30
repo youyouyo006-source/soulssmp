@@ -1,0 +1,194 @@
+# SOULS configuration
+# Colours use & codes (hex: &#RRGGBB). Run /souls reload after editing.
+
+config-version: 1
+
+souls:
+  starting: 10
+  minimum: 0
+  maximum: 100
+  per-kill: 1
+  revive: 1
+  # A killer cannot take Souls from the same victim again until this expires. 0 disables it.
+  pair-cooldown-seconds: 1800
+
+strength:
+  # Added damage per Soul. At 10 Souls and 0.1, hits deal 1 extra damage.
+  damage-per-soul: 0.1
+  max-damage-bonus: 10.0
+
+elimination:
+  # spectator: the player is put into spectator mode
+  # ban: the player is banned from the server
+  # Both last until /souls revive is used. Requires minimum to be 0.
+  mode: spectator
+  ban-reason: "&cYou lost all of your Souls. Ask an admin to revive you."
+  # Used for spectators if their previous gamemode cannot be restored.
+  fallback-gamemode: SURVIVAL
+
+scoreboard:
+  enabled: true
+  title: "&8&lSOULS"
+  # Up to 15 lines. Placeholders: %souls% %max% %min% %rank% %damage_bonus% %player%
+  lines:
+    - "&8&m                "
+    - "&7Souls: &d%souls% &8/ &5%max%"
+    - "&7Rank: &f#%rank%"
+    - "&7Strength: &c+%damage_bonus%"
+    - "&8&m                "
+
+leaderboard:
+  # /souls top opens the GUI when true; /souls top chat always uses chat.
+  gui: true
+  title: "&8SOULS &5Leaderboard"
+  chat-size: 10
+
+announcements:
+  # Audience: SERVER, WORLD or NEARBY. Frames appear in the action bar in order.
+  kill:
+    enabled: true
+    audience: SERVER
+    nearby-radius: 48
+    interval-ticks: 6
+    frames:
+      - "&8[&5SOULS&8] &f%killer% &7took &d%amount% &7from &c%victim%"
+      - "&8[&5SOULS&8] &f%killer% &7took &d%amount% &7from &c%victim% &8(&d%killer_souls%&8)"
+      - "&8[&5SOULS&8] &f%killer% &7took &d%amount% &7from &c%victim% &8(&d%killer_souls%&8/&c%victim_souls%&8)"
+  elimination:
+    enabled: true
+    audience: SERVER
+    nearby-radius: 48
+    interval-ticks: 8
+    frames:
+      - "&4&lELIMINATED &8| &c%victim% &7has fallen to &c0 Souls"
+      - "&4&lELIMINATED &8| &c%victim% &7has fallen to &c0 Souls &8- &7an admin can revive them"
+  revive:
+    enabled: true
+    audience: SERVER
+    nearby-radius: 48
+    interval-ticks: 6
+    frames:
+      - "&8[&5SOULS&8] &f%player% &7has been revived with &d%souls% &7Soul(s)"
+      - "&8[&5SOULS&8] &f%player% &7has been revived with &d%souls% &7Soul(s) &8- &dWelcome back"
+
+effects:
+  particles:
+    gain:
+      enabled: true
+      type: SCULK_SOUL
+      count: 24
+      spread: 0.45
+      speed: 0.03
+    loss:
+      enabled: true
+      type: SMOKE
+      count: 32
+      spread: 0.5
+      speed: 0.02
+  sounds:
+    # Sound keys use the namespaced format, for example entity.experience_orb.pickup
+    gain:
+      key: entity.experience_orb.pickup
+      volume: 0.8
+      pitch: 0.8
+    loss:
+      key: block.soul_sand.break
+      volume: 0.7
+      pitch: 0.6
+    elimination:
+      key: block.respawn_anchor.deplete
+      volume: 0.8
+      pitch: 0.7
+    revive:
+      key: block.beacon.activate
+      volume: 0.8
+      pitch: 1.2
+    click:
+      key: ui.button.click
+      volume: 0.5
+      pitch: 1.2
+
+messages:
+  prefix: "&8[&5SOULS&8]"
+
+  no-permission: "&cYou don't have permission to use that."
+  players-only: "&7Only players can use that."
+  unknown-player: "&7No SOULS profile found for &f%input%&7."
+  invalid-number: "&7%input% is not a valid whole number."
+  unknown-subcommand: "&7Unknown subcommand. Use &f/souls help&7."
+  reload.success: "&7Reloaded SOULS. &8(&f%players% &7profiles, pair cooldown &f%cooldown%&8)"
+  reload.failure: "&cReload failed, previous configuration kept: &f%reason%"
+
+  help:
+    header: "&7SOULS commands:"
+    self: "&8/&fsouls &8- &7view your Souls"
+    top: "&8/&fsouls top [page|chat] &8- &7view the leaderboard"
+    check: "&8/&fsouls check <player> &8- &7check another player"
+    admin: "&8/&fsouls give|set|revive|reload &8- &7admin controls"
+
+  usage:
+    top: "&7Usage: &f/souls top [page|chat]&7."
+    check: "&7Usage: &f/souls check <player>&7."
+    give: "&7Usage: &f/souls give <player> <amount>&7."
+    set: "&7Usage: &f/souls set <player> <amount>&7."
+    revive: "&7Usage: &f/souls revive <player>&7."
+
+  player:
+    self: "&7You have &d%souls% &7Soul(s) and are ranked &f#%rank%&7."
+    self-eliminated: "&7You have &d%souls% &7Soul(s) and are ranked &f#%rank%&7. &cYou are eliminated."
+    check: "&f%player% &7has &d%souls% &7Soul(s) and is ranked &f#%rank%&7."
+    check-eliminated: "&f%player% &7has &d%souls% &7Soul(s), is ranked &f#%rank%&7, and is &celiminated&7."
+
+  top:
+    header: "&8&m                &r &5&lSOULS TOP &8&m                "
+    entry: "&7#%rank% &f%player% &8- &d%souls% &7Soul(s)"
+    empty: "&7No Souls have been recorded yet."
+    you: "&7You are ranked &f#%rank% &7with &d%souls% &7Soul(s)."
+
+  give:
+    positive: "&7Amount must be a positive whole number."
+    success: "&7Gave &d%amount% &7Soul(s) to &f%player%&7. They now have &d%souls%&7."
+    capped: "&7Gave &d%amount% &7Soul(s) to &f%player% &7(the limit is &d%max%&7). They now have &d%souls%&7."
+    none: "&f%player% &7is already at the Soul limit &8(&d%max%&8)&7."
+    target: "&7An admin gave you &d%amount% &7Soul(s). You now have &d%souls%&7."
+
+  set:
+    out-of-range: "&7Souls must be between &d%min% &7and &d%max%&7."
+    success: "&7Set &f%player%&7's Souls to &d%souls%&7."
+    eliminated-note: "&c%player% is still eliminated. Use &f/souls revive %player% &cto restore them."
+    target: "&7An admin set your Souls to &d%souls%&7."
+
+  revive:
+    success: "&7Revived &f%player% &7with &d%souls% &7Soul(s)."
+    target: "&7You have been revived with &d%souls% &7Soul(s)."
+    not-eliminated: "&f%player% &7is not eliminated."
+
+  kill:
+    attacker: "&7You stole &d%amount% &7Soul(s) from &f%victim%&7. &8(&d%killer_souls% &7Souls&8)"
+    victim: "&cYou lost &d%amount% &7Soul(s) to &f%killer%&7. &8(&d%victim_souls% &7Souls&8)"
+    cooldown: "&7You can't take Souls from &f%victim% &7again for &f%time%&7."
+    victim-floor: "&f%victim% &7has no Souls left to take."
+    killer-cap: "&7You are at the Soul limit &8(&d%max%&8)&7. No Souls were taken."
+
+  death:
+    pvp: "&c%victim% &7was slain by &f%killer% &8(&c-%amount% Souls&8)"
+    pvp-no-transfer: "&c%victim% &7was slain by &f%killer% &8(&7no Souls exchanged&8)"
+    eliminated: "&4%victim% &chas been eliminated by &f%killer%&c."
+
+  elimination:
+    spectator: "&cYou have lost all of your Souls and are now a spectator. An admin can revive you."
+
+  gui:
+    entry-name: "&d#%rank% &f%player%"
+    entry-lore:
+      - "&7Souls: &d%souls%"
+      - "&7Damage bonus: &c+%damage_bonus%"
+      - "&7Status: %status%"
+    status-active: "&aActive"
+    status-eliminated: "&cEliminated"
+    previous-page: "&dPrevious page"
+    next-page: "&dNext page"
+    page: "&5Page %page% &8/ &7%pages%"
+    your-rank: "&7Your rank: &f#%rank% &8(&d%souls% Souls&8)"
+    close: "&cClose"
+    empty: "&7No players yet"

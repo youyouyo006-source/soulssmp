@@ -1,0 +1,21 @@
+# SOULS example Skript file.
+# Drop this into plugins/Skript/scripts/ once both Skript and SOULS are installed.
+# These triggers only read Souls. Use the /souls command to change them.
+
+on join:
+    set {_souls} to souls of player
+    set {_rank} to souls rank of player
+    if player is eliminated:
+        send "&8[&5SOULS&8] &cYou are eliminated. Ask an admin to revive you." to player
+    else:
+        send "&8[&5SOULS&8] &7You have &d%{_souls}% &7Soul(s) &8(&f#%{_rank}%&8)&7." to player
+
+command /soulsinfo <player>:
+    permission: souls.check
+    trigger:
+        set {_souls} to souls of arg-1
+        set {_rank} to souls rank of arg-1
+        if arg-1 is eliminated:
+            send "&f%arg-1% &7has &d%{_souls}% &7Soul(s), rank &f#%{_rank}%&7, and is &celiminated&7." to sender
+        else:
+            send "&f%arg-1% &7has &d%{_souls}% &7Soul(s) and is rank &f#%{_rank}%&7." to sender

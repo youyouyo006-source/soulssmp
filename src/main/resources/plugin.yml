@@ -1,0 +1,44 @@
+name: SOULS
+version: '${version}'
+main: dev.souls.smp.SoulsPlugin
+api-version: '1.21'
+description: PvP Souls for survival multiplayer.
+authors: [SOULS]
+softdepend: [PlaceholderAPI, Skript]
+
+commands:
+  souls:
+    description: View and manage Souls.
+    usage: /souls [top|check|give|set|revive|reload|help]
+    aliases: [soul]
+
+permissions:
+  souls.use:
+    description: View your own Souls.
+    default: true
+  souls.top:
+    description: View the Souls leaderboard.
+    default: true
+  souls.check:
+    description: Check another player's Souls.
+    default: true
+  souls.give:
+    description: Give Souls to a player.
+    default: op
+  souls.set:
+    description: Set a player's Souls.
+    default: op
+  souls.revive:
+    description: Revive eliminated players.
+    default: op
+  souls.reload:
+    description: Reload the SOULS configuration.
+    default: op
+  souls.admin:
+    description: Grants all SOULS admin commands.
+    default: op
+    children:
+      souls.give: true
+      souls.set: true
+      souls.revive: true
+      souls.reload: true
