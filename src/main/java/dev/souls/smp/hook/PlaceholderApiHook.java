@@ -10,9 +10,12 @@ import org.bukkit.OfflinePlayer;
 
 import dev.souls.smp.SoulsPlugin;
 import dev.souls.smp.config.Settings;
+import dev.souls.smp.config.Settings.AbilitiesSettings;
+import dev.souls.smp.config.Settings.AbilityDefinition;
 import dev.souls.smp.data.PlayerProfile;
 import dev.souls.smp.service.SoulService;
 import dev.souls.smp.util.Numbers;
+import dev.souls.smp.util.Text;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 
 public final class PlaceholderApiHook extends PlaceholderExpansion implements PluginHook {
@@ -88,6 +91,18 @@ public final class PlaceholderApiHook extends PlaceholderExpansion implements Pl
                         .map(profile -> plugin.getConfigManager().messages().raw(
                                 profile.isEliminated() ? "gui.status-eliminated" : "gui.status-active"))
                         .orElse("Unknown");
+            case "ability":
+                return abilityText(player, souls, settings);
+            case "ability_id": {
+                PlayerProfile profile = profileOf(player, souls).orElse(null);
+                AbilityDefinition ability = abilityOf(profile, settings.abilities());
+                return ability == null ? "" : ability.id();
+            }
+            case "ability_icon": {
+                PlayerProfile profile = profileOf(player, souls).orElse(null);
+                AbilityDefinition ability = abilityOf(profile, settings.abilities());
+                return ability == null ? "" : ability.icon();
+            }
             default:
                 break;
         }
@@ -113,6 +128,23 @@ public final class PlaceholderApiHook extends PlaceholderExpansion implements Pl
             case "uuid" -> entry.getUuid().toString();
             default -> "";
         };
+    }
+
+    private static String abilityText(OfflinePlayer player, SoulService souls, Settings settings) {
+        PlayerProfile profile = profileOf(player, souls).orElse(null);
+        AbilityDefinition ability = abilityOf(profile, settings.abilities());
+        return ability == null ? "" : ability.name();
+    }
+
+    private static AbilityDefinition abilityOf(PlayerProfile profile, AbilitiesSettings abilities) {
+        if (profile == null) {
+            return null;
+        }
+        AbilityDefinition ability = abilities.ability(profile.getAbility());
+        if (ability == null) {
+            ability = abilities.ability(abilities.defaultAbility());
+        }
+        return ability;
     }
 
     private static java.util.Optional<PlayerProfile> profileOf(OfflinePlayer player, SoulService souls) {

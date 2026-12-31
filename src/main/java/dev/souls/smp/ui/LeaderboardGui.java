@@ -110,7 +110,8 @@ public final class LeaderboardGui {
                 "player", profile.getName(),
                 "souls", profile.getSouls(),
                 "damage_bonus", Numbers.decimal(settings.damageBonus(profile.getSouls())),
-                "status", messages.raw(profile.isEliminated() ? "gui.status-eliminated" : "gui.status-active")
+                "status", messages.raw(profile.isEliminated() ? "gui.status-eliminated" : "gui.status-active"),
+                "ability", Text.abilityLabel(settings.abilities(), profile.getAbility())
         };
         meta.setOwningPlayer(Bukkit.getOfflinePlayer(profile.getUuid()));
         meta.displayName(Text.component(messages.raw("gui.entry-name", placeholders)));

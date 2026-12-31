@@ -17,7 +17,9 @@ import org.bukkit.event.player.PlayerRespawnEvent;
 import dev.souls.smp.config.ConfigManager;
 import dev.souls.smp.config.Settings.EliminationMode;
 import dev.souls.smp.data.PlayerProfile;
+import dev.souls.smp.service.AbilityService;
 import dev.souls.smp.service.EliminationHandler;
+import dev.souls.smp.service.ResourcePackService;
 import dev.souls.smp.service.ScoreboardService;
 import dev.souls.smp.service.SoulService;
 import dev.souls.smp.util.Text;
@@ -27,17 +29,23 @@ public final class PlayerConnectionListener implements Listener {
     private final ConfigManager config;
     private final ScoreboardService scoreboards;
     private final EliminationHandler elimination;
+    private final AbilityService abilities;
+    private final ResourcePackService resourcePacks;
 
     public PlayerConnectionListener(
             SoulService souls,
             ConfigManager config,
             ScoreboardService scoreboards,
-            EliminationHandler elimination
+            EliminationHandler elimination,
+            AbilityService abilities,
+            ResourcePackService resourcePacks
     ) {
         this.souls = souls;
         this.config = config;
         this.scoreboards = scoreboards;
         this.elimination = elimination;
+        this.abilities = abilities;
+        this.resourcePacks = resourcePacks;
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -65,11 +73,13 @@ public final class PlayerConnectionListener implements Listener {
         // A new profile can push everyone below it down a rank.
         scoreboards.updateAll();
         elimination.handleJoin(player);
+        resourcePacks.sendLater(player);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         scoreboards.remove(event.getPlayer());
+        abilities.clearCooldown(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

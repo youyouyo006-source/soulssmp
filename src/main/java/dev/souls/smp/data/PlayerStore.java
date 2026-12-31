@@ -90,6 +90,10 @@ public final class PlayerStore {
                 profile.setPreviousGameMode(previous);
             }
             profile.setPendingGameModeRestore(section.getBoolean("pending-gamemode-restore", false));
+            String ability = section.getString("ability");
+            if (ability != null && !ability.isBlank()) {
+                profile.setAbility(ability);
+            }
 
             profiles.put(uuid, profile);
             byName.put(name.toLowerCase(Locale.ROOT), uuid);
@@ -219,6 +223,9 @@ public final class PlayerStore {
             }
             if (profile.isPendingGameModeRestore()) {
                 yaml.set(path + ".pending-gamemode-restore", true);
+            }
+            if (profile.getAbility() != null) {
+                yaml.set(path + ".ability", profile.getAbility());
             }
         }
         try {

@@ -9,8 +9,11 @@ softdepend: [PlaceholderAPI, Skript]
 commands:
   souls:
     description: View and manage Souls.
-    usage: /souls [top|check|give|set|revive|reload|help]
+    usage: /souls [top|check|ability|reroll|withdraw|give|set|revive|reload|help]
     aliases: [soul]
+  ability:
+    description: Activate your assigned weapon ability.
+    usage: /ability
 
 permissions:
   souls.use:
@@ -21,6 +24,18 @@ permissions:
     default: true
   souls.check:
     description: Check another player's Souls.
+    default: true
+  souls.ability:
+    description: Activate your assigned weapon ability.
+    default: true
+  souls.reroll:
+    description: Reroll your weapon ability with Souls.
+    default: true
+  souls.withdraw:
+    description: Withdraw Souls as Soul Shards.
+    default: true
+  souls.redeem:
+    description: Redeem Soul Shards back into Souls.
     default: true
   souls.give:
     description: Give Souls to a player.

@@ -14,15 +14,21 @@ import dev.souls.smp.SoulsPlugin;
 import dev.souls.smp.config.ConfigException;
 import dev.souls.smp.config.ConfigManager;
 import dev.souls.smp.config.Settings;
+import dev.souls.smp.config.Settings.AbilityDefinition;
 import dev.souls.smp.data.PlayerProfile;
 import dev.souls.smp.service.EliminationHandler;
 import dev.souls.smp.service.ScoreboardService;
 import dev.souls.smp.service.SoulService;
+import dev.souls.smp.service.SoulService.RerollResult;
+import dev.souls.smp.service.SoulService.WithdrawResult;
+import dev.souls.smp.service.SoulShardFactory;
 import dev.souls.smp.ui.LeaderboardGui;
+import dev.souls.smp.util.Numbers;
 import dev.souls.smp.util.Text;
 
 public final class SoulsCommand implements CommandExecutor, TabCompleter {
-    private static final List<String> SUBCOMMANDS = List.of("top", "check", "give", "set", "revive", "reload", "help");
+    private static final List<String> SUBCOMMANDS = List.of(
+            "top", "check", "ability", "reroll", "withdraw", "give", "set", "revive", "reload", "help");
 
     private final SoulsPlugin plugin;
     private final SoulService souls;
@@ -30,6 +36,8 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
     private final EliminationHandler elimination;
     private final ScoreboardService scoreboards;
     private final LeaderboardGui leaderboard;
+    private final SoulShardFactory shards;
+    private final AbilityCommand abilityCommand;
 
     public SoulsCommand(
             SoulsPlugin plugin,
@@ -37,7 +45,9 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
             ConfigManager config,
             EliminationHandler elimination,
             ScoreboardService scoreboards,
-            LeaderboardGui leaderboard
+            LeaderboardGui leaderboard,
+            SoulShardFactory shards,
+            AbilityCommand abilityCommand
     ) {
         this.plugin = plugin;
         this.souls = souls;
@@ -45,6 +55,8 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
         this.elimination = elimination;
         this.scoreboards = scoreboards;
         this.leaderboard = leaderboard;
+        this.shards = shards;
+        this.abilityCommand = abilityCommand;
     }
 
     @Override
@@ -57,6 +69,9 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "top" -> showTop(sender, args);
             case "check" -> checkPlayer(sender, args);
+            case "ability" -> useAbility(sender);
+            case "reroll" -> reroll(sender, args);
+            case "withdraw" -> withdraw(sender, args);
             case "give" -> giveSouls(sender, args);
             case "set" -> setSouls(sender, args);
             case "revive" -> revive(sender, args);
@@ -82,7 +97,8 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
         PlayerProfile profile = souls.ensureProfile(player.getUniqueId(), player.getName());
         Object[] placeholders = {
                 "souls", profile.getSouls(),
-                "rank", souls.rankOf(player.getUniqueId())
+                "rank", souls.rankOf(player.getUniqueId()),
+                "ability", Text.abilityLabel(config.settings().abilities(), profile.getAbility())
         };
         send(sender, profile.isEliminated() ? "player.self-eliminated" : "player.self", placeholders);
     }
@@ -98,6 +114,15 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
         }
         if (sender.hasPermission("souls.check")) {
             sendRaw(sender, "help.check");
+        }
+        if (sender.hasPermission("souls.ability")) {
+            sendRaw(sender, "help.ability");
+        }
+        if (sender.hasPermission("souls.reroll")) {
+            sendRaw(sender, "help.reroll");
+        }
+        if (sender.hasPermission("souls.withdraw")) {
+            sendRaw(sender, "help.withdraw");
         }
         if (sender.hasPermission("souls.give") || sender.hasPermission("souls.set")
                 || sender.hasPermission("souls.revive") || sender.hasPermission("souls.reload")) {
@@ -195,9 +220,108 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
         Object[] placeholders = {
                 "player", profile.getName(),
                 "souls", profile.getSouls(),
-                "rank", souls.rankOf(profile.getUuid())
+                "rank", souls.rankOf(profile.getUuid()),
+                "ability", Text.abilityLabel(config.settings().abilities(), profile.getAbility())
         };
         send(sender, profile.isEliminated() ? "player.check-eliminated" : "player.check", placeholders);
+    }
+
+    private void useAbility(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            send(sender, "players-only");
+            return;
+        }
+        abilityCommand.use(player);
+    }
+
+    private void reroll(CommandSender sender, String[] args) {
+        if (!require(sender, "souls.reroll")) {
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            send(sender, "players-only");
+            return;
+        }
+        if (args.length != 1) {
+            send(sender, "usage.reroll");
+            return;
+        }
+
+        souls.ensureProfile(player.getUniqueId(), player.getName());
+        RerollResult result = souls.reroll(player.getUniqueId(), System.currentTimeMillis());
+        Settings settings = config.settings();
+        AbilityDefinition ability = settings.abilities().ability(result.newAbility());
+        if (ability == null) {
+            ability = settings.abilities().ability(settings.abilities().defaultAbility());
+        }
+        Object[] placeholders = {
+                "ability", ability == null ? "&7None" : ability.name(),
+                "icon", ability == null ? "" : Text.iconToken(ability.icon()),
+                "cost", result.cost(),
+                "souls", result.soulsAfter(),
+                "souls_before", result.soulsBefore(),
+                "required", Math.max(settings.minimumSouls(), 1) + result.cost(),
+                "time", Numbers.duration(result.cooldownRemainingMillis())
+        };
+        switch (result.status()) {
+            case SUCCESS -> {
+                send(sender, "reroll.success", placeholders);
+                scoreboards.updateAll();
+            }
+            case ELIMINATED -> send(sender, "reroll.eliminated", placeholders);
+            case INSUFFICIENT_SOULS -> send(sender, "reroll.insufficient", placeholders);
+            case COOLDOWN -> send(sender, "reroll.cooldown", placeholders);
+            case NO_ALTERNATIVE -> send(sender, "reroll.no-alternative", placeholders);
+        }
+    }
+
+    private void withdraw(CommandSender sender, String[] args) {
+        if (!require(sender, "souls.withdraw")) {
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            send(sender, "players-only");
+            return;
+        }
+        if (args.length != 2) {
+            send(sender, "usage.withdraw");
+            return;
+        }
+        Integer amount = parseWholeNumber(args[1]);
+        if (amount == null) {
+            send(sender, "invalid-number", "input", args[1]);
+            return;
+        }
+        if (amount <= 0) {
+            send(sender, "withdraw.positive");
+            return;
+        }
+
+        souls.ensureProfile(player.getUniqueId(), player.getName());
+        WithdrawResult result = souls.withdraw(player.getUniqueId(), amount);
+        Settings settings = config.settings();
+        Object[] placeholders = {
+                "amount", result.withdrawn(),
+                "requested", result.requested(),
+                "souls", result.soulsAfter(),
+                "souls_before", result.soulsBefore(),
+                "required", result.requiredRemaining(),
+                "max", settings.withdraw().maxAmount(),
+                "icon", Text.iconToken("shard")
+        };
+        switch (result.status()) {
+            case SUCCESS -> {
+                int dropped = shards.give(player, result.withdrawn());
+                send(sender, "withdraw.success", placeholders);
+                if (dropped > 0) {
+                    send(sender, "withdraw.dropped", "amount", dropped);
+                }
+                scoreboards.updateAll();
+            }
+            case ELIMINATED -> send(sender, "withdraw.eliminated", placeholders);
+            case ABOVE_MAXIMUM -> send(sender, "withdraw.above-max", placeholders);
+            case INSUFFICIENT_SOULS -> send(sender, "withdraw.insufficient", placeholders);
+        }
     }
 
     private void giveSouls(CommandSender sender, String[] args) {
@@ -363,6 +487,10 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
             completeTop(sender, args, completions);
             return completions;
         }
+        if (sub.equals("withdraw")) {
+            completeWithdraw(sender, args, completions);
+            return completions;
+        }
 
         if (args.length == 2) {
             String permission = switch (sub) {
@@ -377,6 +505,27 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
             }
         }
         return completions;
+    }
+
+    private void completeWithdraw(CommandSender sender, String[] args, List<String> completions) {
+        if (!sender.hasPermission("souls.withdraw") || !(sender instanceof Player player) || args.length != 2) {
+            return;
+        }
+        Settings settings = config.settings();
+        PlayerProfile profile = souls.profile(player.getUniqueId()).orElse(null);
+        if (profile == null) {
+            return;
+        }
+        int remaining = Math.max(settings.minimumSouls(), settings.withdraw().minimumRemaining());
+        int available = Math.min(settings.withdraw().maxAmount(), profile.getSouls() - remaining);
+        if (available <= 0) {
+            return;
+        }
+        for (String option : List.of("1", "16", String.valueOf(available))) {
+            if (option.startsWith(args[1]) && !completions.contains(option)) {
+                completions.add(option);
+            }
+        }
     }
 
     private void completeTop(CommandSender sender, String[] args, List<String> completions) {
@@ -402,6 +551,9 @@ public final class SoulsCommand implements CommandExecutor, TabCompleter {
         return switch (sub) {
             case "top" -> sender.hasPermission("souls.top");
             case "check" -> sender.hasPermission("souls.check");
+            case "ability" -> sender.hasPermission("souls.ability");
+            case "reroll" -> sender.hasPermission("souls.reroll");
+            case "withdraw" -> sender.hasPermission("souls.withdraw");
             case "give" -> sender.hasPermission("souls.give");
             case "set" -> sender.hasPermission("souls.set");
             case "revive" -> sender.hasPermission("souls.revive");

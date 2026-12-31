@@ -2,12 +2,12 @@
 
 ## Supported versions
 
-Security fixes go into the latest 1.0.x release. There are no backports for older versions, so please update before reporting a problem.
+Security fixes go into the latest 1.1.x release. There are no backports for older versions, so please update before reporting a problem.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.0.x   | :white_check_mark: |
-| < 1.0   | :x:                |
+| 1.1.x   | :white_check_mark: |
+| < 1.1   | :x:                |
 
 ## Reporting a vulnerability
 
@@ -37,6 +37,6 @@ Please keep the details private until a fix has been released.
 
 ## Scope
 
-In scope: the SOULS jar and source, including Soul balances and elimination state, the persistent data files, command and permission checks, the scoreboard, leaderboard GUI, and the optional PlaceholderAPI and Skript hooks.
+In scope: the SOULS jar and source, including Soul balances and elimination state, the persistent data files, command and permission checks, weapon abilities, Soul Shard withdrawals and redemption, the built-in resource pack HTTP server, the scoreboard, leaderboard GUI, and the optional PlaceholderAPI and Skript hooks.
 
 Out of scope: bugs in Paper, PlaceholderAPI or Skript themselves, and issues that require operator permissions or direct access to the server files unless they cross a permission boundary.

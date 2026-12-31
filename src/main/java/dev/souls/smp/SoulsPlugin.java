@@ -6,11 +6,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
 
+import org.bukkit.Material;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import dev.souls.smp.command.AbilityCommand;
 import dev.souls.smp.command.SoulsCommand;
 import dev.souls.smp.config.ConfigException;
 import dev.souls.smp.config.ConfigManager;
@@ -21,11 +23,15 @@ import dev.souls.smp.hook.PluginHook;
 import dev.souls.smp.listener.CombatListener;
 import dev.souls.smp.listener.GuiListener;
 import dev.souls.smp.listener.PlayerConnectionListener;
+import dev.souls.smp.listener.ShardListener;
+import dev.souls.smp.service.AbilityService;
 import dev.souls.smp.service.AnnouncementService;
 import dev.souls.smp.service.EffectService;
 import dev.souls.smp.service.EliminationHandler;
+import dev.souls.smp.service.ResourcePackService;
 import dev.souls.smp.service.ScoreboardService;
 import dev.souls.smp.service.SoulService;
+import dev.souls.smp.service.SoulShardFactory;
 import dev.souls.smp.ui.LeaderboardGui;
 
 public final class SoulsPlugin extends JavaPlugin {
@@ -40,6 +46,9 @@ public final class SoulsPlugin extends JavaPlugin {
     private ScoreboardService scoreboardService;
     private EliminationHandler eliminationHandler;
     private LeaderboardGui leaderboardGui;
+    private AbilityService abilityService;
+    private SoulShardFactory shardFactory;
+    private ResourcePackService resourcePackService;
     private final List<PluginHook> hooks = new ArrayList<>();
     private BukkitTask cooldownPruneTask;
 
@@ -49,7 +58,8 @@ public final class SoulsPlugin extends JavaPlugin {
 
         configManager = new ConfigManager(
                 getDataFolder().toPath().resolve("config.yml"),
-                () -> getResource("config.yml")
+                () -> getResource("config.yml"),
+                Material::isItem
         );
         try {
             configManager.load();
@@ -79,22 +89,33 @@ public final class SoulsPlugin extends JavaPlugin {
         eliminationHandler = new EliminationHandler(
                 this, soulService, configManager, effectService, announcementService);
         leaderboardGui = new LeaderboardGui(this, soulService, configManager, effectService);
+        abilityService = new AbilityService(soulService, configManager);
+        shardFactory = new SoulShardFactory(this, configManager);
+        resourcePackService = new ResourcePackService(this, configManager);
 
         getServer().getPluginManager().registerEvents(
-                new PlayerConnectionListener(soulService, configManager, scoreboardService, eliminationHandler), this);
+                new PlayerConnectionListener(soulService, configManager, scoreboardService, eliminationHandler,
+                        abilityService, resourcePackService), this);
         getServer().getPluginManager().registerEvents(
                 new CombatListener(soulService, configManager, effectService, announcementService,
                         eliminationHandler, scoreboardService), this);
         getServer().getPluginManager().registerEvents(new GuiListener(leaderboardGui), this);
+        getServer().getPluginManager().registerEvents(
+                new ShardListener(soulService, configManager, shardFactory, scoreboardService), this);
 
         PluginCommand command = getCommand("souls");
-        if (command == null) {
-            getLogger().severe("The souls command is missing from plugin.yml");
+        PluginCommand abilityCommand = getCommand("ability");
+        if (command == null || abilityCommand == null) {
+            getLogger().severe("The souls or ability command is missing from plugin.yml");
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        AbilityCommand abilityExecutor = new AbilityCommand(configManager, abilityService);
+        abilityCommand.setExecutor(abilityExecutor);
+        abilityCommand.setTabCompleter(abilityExecutor);
         SoulsCommand executor = new SoulsCommand(
-                this, soulService, configManager, eliminationHandler, scoreboardService, leaderboardGui);
+                this, soulService, configManager, eliminationHandler, scoreboardService, leaderboardGui,
+                shardFactory, abilityExecutor);
         command.setExecutor(executor);
         command.setTabCompleter(executor);
 
@@ -109,6 +130,7 @@ public final class SoulsPlugin extends JavaPlugin {
             eliminationHandler.handleJoin(player);
         }
         scoreboardService.updateAll();
+        resourcePackService.reload();
 
         enableHook("PlaceholderAPI", "dev.souls.smp.hook.PlaceholderApiHook");
         enableHook("Skript", "dev.souls.smp.hook.SkriptHook");
@@ -141,6 +163,12 @@ public final class SoulsPlugin extends JavaPlugin {
             }
         }
         hooks.clear();
+        if (resourcePackService != null) {
+            resourcePackService.stop();
+        }
+        if (abilityService != null) {
+            abilityService.clearAll();
+        }
         if (announcementService != null) {
             announcementService.shutdown();
         }
@@ -159,8 +187,10 @@ public final class SoulsPlugin extends JavaPlugin {
     public void reloadSettings() throws ConfigException {
         configManager.load();
         soulService.normalizeAfterReload();
+        abilityService.clearAll();
         effectService.refresh();
         eliminationHandler.onReload();
+        resourcePackService.reload();
         scoreboardService.updateAll();
     }
 
@@ -221,5 +251,13 @@ public final class SoulsPlugin extends JavaPlugin {
 
     public LeaderboardGui getLeaderboardGui() {
         return leaderboardGui;
+    }
+
+    public AbilityService getAbilityService() {
+        return abilityService;
+    }
+
+    public ResourcePackService getResourcePackService() {
+        return resourcePackService;
     }
 }

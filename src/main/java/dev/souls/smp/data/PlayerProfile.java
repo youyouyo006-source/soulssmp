@@ -9,6 +9,7 @@ public final class PlayerProfile {
     private boolean eliminated;
     private String previousGameMode;
     private boolean pendingGameModeRestore;
+    private String ability;
 
     public PlayerProfile(UUID uuid, String name, int souls) {
         this.uuid = uuid;
@@ -58,5 +59,13 @@ public final class PlayerProfile {
 
     public void setPendingGameModeRestore(boolean pendingGameModeRestore) {
         this.pendingGameModeRestore = pendingGameModeRestore;
+    }
+
+    public String getAbility() {
+        return ability;
+    }
+
+    public void setAbility(String ability) {
+        this.ability = ability;
     }
 }

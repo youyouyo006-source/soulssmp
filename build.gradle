@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'dev.souls'
-version = '1.0.0'
+version = '1.1.0'
 
 repositories {
     mavenCentral()
@@ -35,7 +35,26 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
 }
 
+def resourcePackSource = layout.projectDirectory.dir('src/main/resourcepack')
+def resourcePackZip = layout.buildDirectory.file('generated/resourcepack/souls-resourcepack.zip')
+
+tasks.register('resourcePackZip', Zip) {
+    group = 'build'
+    description = 'Packages the bundled resource pack embedded in the plugin jar.'
+    from resourcePackSource
+    archiveFileName = 'souls-resourcepack.zip'
+    destinationDirectory = layout.buildDirectory.dir('generated/resourcepack')
+    inputs.dir(resourcePackSource)
+    outputs.file(resourcePackZip)
+    // Fixed order and timestamps keep the embedded pack byte-for-byte reproducible,
+    // which keeps the SHA-1 sent to clients stable between builds.
+    reproducibleFileOrder = true
+    preserveFileTimestamps = false
+}
+
 processResources {
+    dependsOn tasks.named('resourcePackZip')
+    from(resourcePackZip)
     inputs.property 'version', project.version
     filesMatching('plugin.yml') {
         expand(version: project.version)

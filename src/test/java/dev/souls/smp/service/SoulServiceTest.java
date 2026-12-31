@@ -25,8 +25,14 @@ import dev.souls.smp.data.PlayerStore;
 import dev.souls.smp.service.SoulService.GiveResult;
 import dev.souls.smp.service.SoulService.KillResult;
 import dev.souls.smp.service.SoulService.KillStatus;
+import dev.souls.smp.service.SoulService.RedeemResult;
+import dev.souls.smp.service.SoulService.RedeemStatus;
+import dev.souls.smp.service.SoulService.RerollResult;
+import dev.souls.smp.service.SoulService.RerollStatus;
 import dev.souls.smp.service.SoulService.ReviveResult;
 import dev.souls.smp.service.SoulService.SetResult;
+import dev.souls.smp.service.SoulService.WithdrawResult;
+import dev.souls.smp.service.SoulService.WithdrawStatus;
 
 class SoulServiceTest {
     private static final Logger LOGGER = Logger.getLogger("souls-test");
@@ -447,5 +453,246 @@ class SoulServiceTest {
         long remaining = cooldowns.remainingMillis(ALICE, BOB, 30_000L, now);
         assertEquals(25_000L, remaining);
         assertEquals(25_000L, reloadCooldowns().remainingMillis(ALICE, BOB, 30_000L, now));
+    }
+
+    @Test
+    void newProfileGetsDefaultAbilityAndPersistsIt() throws Exception {
+        PlayerProfile alice = service.ensureProfile(ALICE, "Alice");
+
+        assertEquals("kaboom", alice.getAbility());
+        assertEquals("kaboom", reloadPlayers().find(ALICE).orElseThrow().getAbility());
+    }
+
+    @Test
+    void profileWithRemovedAbilityIsMovedToTheDefaultOnJoin() throws Exception {
+        Files.createDirectories(playersFile.getParent());
+        Files.writeString(playersFile, """
+                format: 1
+                players:
+                  %s:
+                    name: Alice
+                    souls: 7
+                    eliminated: false
+                    ability: retired-ability
+                """.formatted(ALICE));
+        Settings settings = config.settings();
+        players.load(settings.startingSouls(), settings.minimumSouls(), settings.maximumSouls());
+
+        PlayerProfile alice = service.ensureProfile(ALICE, "Alice");
+
+        assertEquals("kaboom", alice.getAbility());
+        assertEquals(7, alice.getSouls());
+        assertEquals("kaboom", reloadPlayers().find(ALICE).orElseThrow().getAbility());
+    }
+
+    @Test
+    void rerollChangesAbilityChargesSoulsAndStartsCooldown() throws Exception {
+        service.ensureProfile(ALICE, "Alice");
+        long now = 1_000_000L;
+
+        RerollResult first = service.reroll(ALICE, now);
+
+        assertEquals(RerollStatus.SUCCESS, first.status());
+        assertEquals("kaboom", first.previousAbility());
+        assertFalse("kaboom".equals(first.newAbility()));
+        assertEquals(2, first.cost());
+        assertEquals(10, first.soulsBefore());
+        assertEquals(8, first.soulsAfter());
+        assertEquals(0L, first.cooldownRemainingMillis());
+        assertEquals(first.newAbility(), service.profile(ALICE).orElseThrow().getAbility());
+        PlayerProfile reloaded = reloadPlayers().find(ALICE).orElseThrow();
+        assertEquals(8, reloaded.getSouls());
+        assertEquals(first.newAbility(), reloaded.getAbility());
+
+        RerollResult cooling = service.reroll(ALICE, now + 5_000L);
+        assertEquals(RerollStatus.COOLDOWN, cooling.status());
+        assertEquals(10_000L, cooling.cooldownRemainingMillis());
+        assertEquals(8, cooling.soulsBefore());
+        assertEquals(8, service.getSouls(ALICE));
+        assertEquals(first.newAbility(), service.profile(ALICE).orElseThrow().getAbility());
+
+        RerollResult second = service.reroll(ALICE, now + 15_000L);
+        assertEquals(RerollStatus.SUCCESS, second.status());
+        assertEquals(first.newAbility(), second.previousAbility());
+        assertFalse(second.previousAbility().equals(second.newAbility()));
+        assertEquals(6, second.soulsAfter());
+    }
+
+    @Test
+    void rerollNeverDropsBelowOneSoulEvenWhenMinimumIsZero() throws Exception {
+        useConfig("""
+                abilities:
+                  reroll:
+                    cost: 3
+                    cooldown-seconds: 0
+                    avoid-same: true
+                """);
+        service.ensureProfile(ALICE, "Alice");
+        service.set(ALICE, 4);
+        long now = 2_000_000L;
+
+        RerollResult success = service.reroll(ALICE, now);
+        assertEquals(RerollStatus.SUCCESS, success.status());
+        assertEquals(1, success.soulsAfter());
+        assertFalse(service.profile(ALICE).orElseThrow().isEliminated());
+
+        String abilityAfterSuccess = service.profile(ALICE).orElseThrow().getAbility();
+        RerollResult blocked = service.reroll(ALICE, now + 1_000L);
+        assertEquals(RerollStatus.INSUFFICIENT_SOULS, blocked.status());
+        assertEquals(3, blocked.cost());
+        assertEquals(1, blocked.soulsBefore());
+        assertEquals(1, blocked.soulsAfter());
+        assertNull(blocked.newAbility());
+        assertEquals(1, service.getSouls(ALICE));
+        assertEquals(abilityAfterSuccess, service.profile(ALICE).orElseThrow().getAbility());
+    }
+
+    @Test
+    void rerollIsRejectedWhenEliminatedOrWhenNoAlternativeExists() throws Exception {
+        service.ensureProfile(ALICE, "Alice");
+        service.set(ALICE, 0);
+
+        RerollResult eliminated = service.reroll(ALICE, 3_000_000L);
+        assertEquals(RerollStatus.ELIMINATED, eliminated.status());
+        assertEquals(0, eliminated.cost());
+        assertEquals(0, eliminated.soulsAfter());
+
+        service.revive(ALICE);
+        useConfig("""
+                abilities:
+                  default: only
+                  entries:
+                    only:
+                      type: KABOOM
+                      name: "&dOnly"
+                      icon: kaboom
+                      weapon: MACE
+                      cooldown-seconds: 5
+                """);
+        int before = service.getSouls(ALICE);
+        RerollResult none = service.reroll(ALICE, 3_001_000L);
+        assertEquals(RerollStatus.NO_ALTERNATIVE, none.status());
+        assertEquals(0, none.cost());
+        assertEquals(before, service.getSouls(ALICE));
+        assertEquals("only", service.profile(ALICE).orElseThrow().getAbility());
+    }
+
+    @Test
+    void withdrawKeepsMinimumRemainingAndValidatesAmount() throws Exception {
+        useConfig("""
+                withdraw:
+                  minimum-remaining: 3
+                  max-amount: 20
+                """);
+        service.ensureProfile(ALICE, "Alice");
+
+        WithdrawResult tooMuch = service.withdraw(ALICE, 8);
+        assertEquals(WithdrawStatus.INSUFFICIENT_SOULS, tooMuch.status());
+        assertEquals(0, tooMuch.withdrawn());
+        assertEquals(3, tooMuch.requiredRemaining());
+        assertEquals(10, service.getSouls(ALICE));
+
+        WithdrawResult aboveMax = service.withdraw(ALICE, 21);
+        assertEquals(WithdrawStatus.ABOVE_MAXIMUM, aboveMax.status());
+        assertEquals(0, aboveMax.withdrawn());
+        assertEquals(10, service.getSouls(ALICE));
+
+        assertThrows(IllegalArgumentException.class, () -> service.withdraw(ALICE, 0));
+        assertThrows(IllegalArgumentException.class, () -> service.withdraw(ALICE, -4));
+
+        WithdrawResult success = service.withdraw(ALICE, 7);
+        assertEquals(WithdrawStatus.SUCCESS, success.status());
+        assertEquals(7, success.withdrawn());
+        assertEquals(3, success.soulsAfter());
+        assertEquals(3, reloadPlayers().find(ALICE).orElseThrow().getSouls());
+        assertFalse(service.profile(ALICE).orElseThrow().isEliminated());
+
+        service.set(ALICE, 0);
+        WithdrawResult eliminated = service.withdraw(ALICE, 1);
+        assertEquals(WithdrawStatus.ELIMINATED, eliminated.status());
+        assertEquals(0, eliminated.withdrawn());
+    }
+
+    @Test
+    void withdrawUsesBundledDefaultsOfOneMinimumAndSixtyFourMaximum() {
+        service.ensureProfile(ALICE, "Alice");
+        service.ensureProfile(BOB, "Bob");
+        service.set(ALICE, 65);
+        service.set(BOB, 5);
+
+        assertEquals(WithdrawStatus.ABOVE_MAXIMUM, service.withdraw(ALICE, 65).status());
+        assertEquals(WithdrawStatus.SUCCESS, service.withdraw(ALICE, 64).status());
+        assertEquals(1, service.getSouls(ALICE));
+        assertEquals(WithdrawStatus.INSUFFICIENT_SOULS, service.withdraw(ALICE, 1).status());
+        assertEquals(1, service.getSouls(ALICE));
+        assertEquals(WithdrawStatus.SUCCESS, service.withdraw(BOB, 4).status());
+        assertEquals(1, service.getSouls(BOB));
+    }
+
+    @Test
+    void redeemAddsSoulsCapsAtMaximumAndCanBeDisabled() throws Exception {
+        service.ensureProfile(ALICE, "Alice");
+
+        RedeemResult partial = service.redeem(ALICE, 95);
+        assertEquals(RedeemStatus.PARTIAL, partial.status());
+        assertEquals(95, partial.requested());
+        assertEquals(90, partial.redeemed());
+        assertEquals(10, partial.soulsBefore());
+        assertEquals(100, partial.soulsAfter());
+        assertEquals(100, partial.maximum());
+        assertEquals(100, reloadPlayers().find(ALICE).orElseThrow().getSouls());
+
+        RedeemResult atMax = service.redeem(ALICE, 1);
+        assertEquals(RedeemStatus.AT_MAXIMUM, atMax.status());
+        assertEquals(0, atMax.redeemed());
+        assertEquals(100, service.getSouls(ALICE));
+
+        service.set(ALICE, 20);
+        RedeemResult success = service.redeem(ALICE, 5);
+        assertEquals(RedeemStatus.SUCCESS, success.status());
+        assertEquals(5, success.redeemed());
+        assertEquals(25, success.soulsAfter());
+        assertEquals(25, reloadPlayers().find(ALICE).orElseThrow().getSouls());
+
+        assertThrows(IllegalArgumentException.class, () -> service.redeem(ALICE, 0));
+        assertThrows(IllegalArgumentException.class, () -> service.redeem(ALICE, -1));
+
+        useConfig("""
+                withdraw:
+                  redeem: false
+                """);
+        RedeemResult disabled = service.redeem(ALICE, 5);
+        assertEquals(RedeemStatus.DISABLED, disabled.status());
+        assertEquals(0, disabled.redeemed());
+        assertEquals(25, service.getSouls(ALICE));
+
+        service.set(ALICE, 0);
+        RedeemResult eliminated = service.redeem(ALICE, 5);
+        assertEquals(RedeemStatus.ELIMINATED, eliminated.status());
+        assertEquals(0, eliminated.redeemed());
+        assertEquals(0, service.getSouls(ALICE));
+    }
+
+    @Test
+    void reloadMovesRemovedAbilitiesToTheNewDefault() throws Exception {
+        service.ensureProfile(ALICE, "Alice");
+        service.reroll(ALICE, 10_000_000L);
+        String rolled = service.profile(ALICE).orElseThrow().getAbility();
+        assertFalse("kaboom".equals(rolled));
+
+        useConfig("""
+                abilities:
+                  default: zap
+                  entries:
+                    zap:
+                      type: KABOOM
+                      name: "&eZap"
+                      icon: kaboom
+                      weapon: MACE
+                      cooldown-seconds: 5
+                """);
+
+        assertEquals("zap", service.profile(ALICE).orElseThrow().getAbility());
+        assertEquals("zap", reloadPlayers().find(ALICE).orElseThrow().getAbility());
     }
 }

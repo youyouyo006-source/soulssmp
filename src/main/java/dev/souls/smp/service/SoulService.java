@@ -1,12 +1,17 @@
 package dev.souls.smp.service;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.UUID;
 import java.util.logging.Logger;
 
 import dev.souls.smp.config.ConfigManager;
 import dev.souls.smp.config.Settings;
+import dev.souls.smp.config.Settings.AbilitiesSettings;
 import dev.souls.smp.data.CooldownStore;
 import dev.souls.smp.data.PlayerProfile;
 import dev.souls.smp.data.PlayerStore;
@@ -21,12 +26,19 @@ public final class SoulService {
     private final CooldownStore cooldowns;
     private final ConfigManager config;
     private final Logger logger;
+    private final Random random;
+    private final Map<UUID, Long> rerollReadyAt = new HashMap<>();
 
     public SoulService(PlayerStore players, CooldownStore cooldowns, ConfigManager config, Logger logger) {
+        this(players, cooldowns, config, logger, new Random());
+    }
+
+    SoulService(PlayerStore players, CooldownStore cooldowns, ConfigManager config, Logger logger, Random random) {
         this.players = players;
         this.cooldowns = cooldowns;
         this.config = config;
         this.logger = logger;
+        this.random = random;
     }
 
     public enum KillStatus {
@@ -56,12 +68,74 @@ public final class SoulService {
     public record ReviveResult(boolean success, PlayerProfile profile) {
     }
 
+    public enum RerollStatus {
+        SUCCESS,
+        ELIMINATED,
+        INSUFFICIENT_SOULS,
+        COOLDOWN,
+        NO_ALTERNATIVE
+    }
+
+    public record RerollResult(
+            RerollStatus status,
+            String previousAbility,
+            String newAbility,
+            int cost,
+            int soulsBefore,
+            int soulsAfter,
+            long cooldownRemainingMillis
+    ) {
+    }
+
+    public enum WithdrawStatus {
+        SUCCESS,
+        ELIMINATED,
+        ABOVE_MAXIMUM,
+        INSUFFICIENT_SOULS
+    }
+
+    public record WithdrawResult(
+            WithdrawStatus status,
+            int requested,
+            int withdrawn,
+            int soulsBefore,
+            int soulsAfter,
+            int requiredRemaining
+    ) {
+    }
+
+    public enum RedeemStatus {
+        SUCCESS,
+        PARTIAL,
+        ELIMINATED,
+        DISABLED,
+        AT_MAXIMUM
+    }
+
+    public record RedeemResult(
+            RedeemStatus status,
+            int requested,
+            int redeemed,
+            int soulsBefore,
+            int soulsAfter,
+            int maximum
+    ) {
+    }
+
     public Settings settings() {
         return config.settings();
     }
 
+    /**
+     * Loads or creates a profile and makes sure it has a configured ability.
+     */
     public synchronized PlayerProfile ensureProfile(UUID uuid, String name) {
-        return players.getOrCreate(uuid, name, config.settings().startingSouls());
+        PlayerProfile profile = players.getOrCreate(uuid, name, config.settings().startingSouls());
+        if (config.settings().abilities().ability(profile.getAbility()) == null) {
+            profile.setAbility(config.settings().abilities().defaultAbility());
+            players.saveChanges();
+        }
+        return profile;
     }
 
     public synchronized Optional<PlayerProfile> profile(UUID uuid) {
@@ -210,6 +284,126 @@ public final class SoulService {
     }
 
     /**
+     * Rolls a new weapon ability for the configured Soul cost and cooldown.
+     * The player always keeps at least one Soul, so a reroll can never trigger
+     * elimination.
+     */
+    public synchronized RerollResult reroll(UUID target, long now) {
+        Settings settings = config.settings();
+        AbilitiesSettings abilities = settings.abilities();
+        PlayerProfile profile = requireProfile(target);
+        int soulsBefore = profile.getSouls();
+        String previous = profile.getAbility();
+
+        if (profile.isEliminated()) {
+            return new RerollResult(RerollStatus.ELIMINATED, previous, null, 0, soulsBefore, soulsBefore, 0L);
+        }
+        long remaining = remainingMillis(rerollReadyAt, target, now);
+        if (remaining > 0L) {
+            return new RerollResult(RerollStatus.COOLDOWN, previous, null, 0, soulsBefore, soulsBefore, remaining);
+        }
+
+        List<String> ids = abilities.ids();
+        if (ids.size() < 2) {
+            return new RerollResult(RerollStatus.NO_ALTERNATIVE, previous, null, 0, soulsBefore, soulsBefore, 0L);
+        }
+
+        int cost = abilities.rerollCost();
+        int floor = Math.max(settings.minimumSouls(), 1);
+        if (soulsBefore - cost < floor) {
+            return new RerollResult(RerollStatus.INSUFFICIENT_SOULS, previous, null, cost, soulsBefore, soulsBefore, 0L);
+        }
+
+        List<String> candidates = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            if (abilities.rerollAvoidSame() && id.equals(previous)) {
+                continue;
+            }
+            candidates.add(id);
+        }
+        if (candidates.isEmpty()) {
+            return new RerollResult(RerollStatus.NO_ALTERNATIVE, previous, null, 0, soulsBefore, soulsBefore, 0L);
+        }
+
+        String chosen = candidates.get(random.nextInt(candidates.size()));
+        int soulsAfter = soulsBefore - cost;
+        profile.setAbility(chosen);
+        if (cost > 0) {
+            profile.setSouls(soulsAfter);
+        }
+        if (cost > 0 || !chosen.equals(previous)) {
+            players.saveChanges();
+        }
+        long cooldownMillis = abilities.rerollCooldownMillis();
+        if (cooldownMillis > 0L) {
+            rerollReadyAt.put(target, now + cooldownMillis);
+        } else {
+            rerollReadyAt.remove(target);
+        }
+        return new RerollResult(RerollStatus.SUCCESS, previous, chosen, cost, soulsBefore, soulsAfter, 0L);
+    }
+
+    /**
+     * Converts Souls into withdrawable Shards. The player keeps the configured
+     * minimum, so a withdrawal can never empty the balance or eliminate them.
+     */
+    public synchronized WithdrawResult withdraw(UUID target, int amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+        Settings settings = config.settings();
+        PlayerProfile profile = requireProfile(target);
+        int before = profile.getSouls();
+        int requiredRemaining = Math.max(settings.minimumSouls(), settings.withdraw().minimumRemaining());
+
+        if (profile.isEliminated()) {
+            return new WithdrawResult(WithdrawStatus.ELIMINATED, amount, 0, before, before, requiredRemaining);
+        }
+        if (amount > settings.withdraw().maxAmount()) {
+            return new WithdrawResult(WithdrawStatus.ABOVE_MAXIMUM, amount, 0, before, before, requiredRemaining);
+        }
+        if (before - amount < requiredRemaining) {
+            return new WithdrawResult(WithdrawStatus.INSUFFICIENT_SOULS, amount, 0, before, before, requiredRemaining);
+        }
+
+        int after = before - amount;
+        profile.setSouls(after);
+        players.saveChanges();
+        return new WithdrawResult(WithdrawStatus.SUCCESS, amount, amount, before, after, requiredRemaining);
+    }
+
+    /**
+     * Redeems Shards back into Souls. Excess Shards stay in the player's hand
+     * when the Soul cap would be exceeded.
+     */
+    public synchronized RedeemResult redeem(UUID target, int amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+        Settings settings = config.settings();
+        PlayerProfile profile = requireProfile(target);
+        int before = profile.getSouls();
+        int maximum = settings.maximumSouls();
+
+        if (profile.isEliminated()) {
+            return new RedeemResult(RedeemStatus.ELIMINATED, amount, 0, before, before, maximum);
+        }
+        if (!settings.withdraw().redeem()) {
+            return new RedeemResult(RedeemStatus.DISABLED, amount, 0, before, before, maximum);
+        }
+        if (before >= maximum) {
+            return new RedeemResult(RedeemStatus.AT_MAXIMUM, amount, 0, before, before, maximum);
+        }
+
+        int redeemed = Math.min(amount, maximum - before);
+        int after = before + redeemed;
+        profile.setSouls(after);
+        players.saveChanges();
+        RedeemStatus status = redeemed == amount ? RedeemStatus.SUCCESS : RedeemStatus.PARTIAL;
+        return new RedeemResult(status, amount, redeemed, before, after, maximum);
+    }
+
+    /**
      * Called before spectator elimination. Keeps the mode the player had, or
      * falls back when they were already a spectator.
      */
@@ -251,28 +445,58 @@ public final class SoulService {
     }
 
     /**
+     * Drops expired in-memory reroll cooldowns so they do not accumulate on
+     * long-running servers.
+     */
+    public synchronized void pruneTransient(long now) {
+        rerollReadyAt.entrySet().removeIf(entry -> entry.getValue() <= now);
+    }
+
+    /**
      * Re-applies current limits after config.yml changes. Existing balances are
-     * clamped, never reset. Also drops expired farm cooldowns.
+     * clamped, never reset. Also drops expired farm cooldowns and moves removed
+     * abilities back to the configured default.
      */
     public synchronized void normalizeAfterReload() {
         Settings settings = config.settings();
-        boolean changed = false;
+        String defaultAbility = settings.abilities().defaultAbility();
+        boolean soulsChanged = false;
+        boolean abilitiesChanged = false;
         for (PlayerProfile profile : players.all()) {
             int clamped = Math.max(settings.minimumSouls(), Math.min(settings.maximumSouls(), profile.getSouls()));
             if (clamped != profile.getSouls()) {
                 profile.setSouls(clamped);
-                changed = true;
+                soulsChanged = true;
             }
             if (profile.getSouls() == 0 && !profile.isEliminated()) {
                 profile.setEliminated(true);
-                changed = true;
+                soulsChanged = true;
+            }
+            if (settings.abilities().ability(profile.getAbility()) == null) {
+                profile.setAbility(defaultAbility);
+                abilitiesChanged = true;
             }
         }
-        if (changed) {
+        if (soulsChanged) {
             logger.info("Adjusted stored Souls to match the current configuration limits.");
+        }
+        if (soulsChanged || abilitiesChanged) {
             players.saveChanges();
         }
         cooldowns.pruneAndSave(settings.pairCooldownMillis(), System.currentTimeMillis());
+    }
+
+    private static long remainingMillis(Map<UUID, Long> ready, UUID target, long now) {
+        Long until = ready.get(target);
+        if (until == null) {
+            return 0L;
+        }
+        long remaining = until - now;
+        if (remaining <= 0L) {
+            ready.remove(target);
+            return 0L;
+        }
+        return remaining;
     }
 
     private PlayerProfile requireProfile(UUID uuid) {

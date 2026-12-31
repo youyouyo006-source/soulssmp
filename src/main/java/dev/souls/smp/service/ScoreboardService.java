@@ -17,6 +17,8 @@ import org.bukkit.scoreboard.Team;
 
 import dev.souls.smp.config.ConfigManager;
 import dev.souls.smp.config.Settings;
+import dev.souls.smp.config.Settings.AbilitiesSettings;
+import dev.souls.smp.config.Settings.AbilityDefinition;
 import dev.souls.smp.data.PlayerProfile;
 import dev.souls.smp.util.Numbers;
 import dev.souls.smp.util.Text;
@@ -66,13 +68,22 @@ public final class ScoreboardService {
 
         board.objective.displayName(Text.component(settings.scoreboard().title()));
         int rank = souls.rankOf(player.getUniqueId());
+        AbilitiesSettings abilitySettings = settings.abilities();
+        AbilityDefinition ability = abilitySettings.ability(profile.getAbility());
+        if (ability == null) {
+            ability = abilitySettings.ability(abilitySettings.defaultAbility());
+        }
         Object[] placeholders = {
                 "souls", profile.getSouls(),
                 "max", settings.maximumSouls(),
                 "min", settings.minimumSouls(),
                 "rank", rank,
                 "damage_bonus", Numbers.decimal(settings.damageBonus(profile.getSouls())),
-                "player", player.getName()
+                "player", player.getName(),
+                "ability", Text.abilityLabel(abilitySettings, profile.getAbility()),
+                "ability_name", Text.abilityName(abilitySettings, profile.getAbility()),
+                "ability_id", ability == null ? "" : ability.id(),
+                "ability_icon", ability == null ? "" : Text.iconToken(ability.icon())
         };
         for (int i = 0; i < lines.size(); i++) {
             String rendered = Text.apply(lines.get(i), placeholders);
