@@ -6,6 +6,12 @@ Built for Java 21 and Paper 1.21.11. PlaceholderAPI and Skript are optional; the
 
 **License:** All rights reserved. See [LICENSE](LICENSE) for the full notice.
 
+## Plugin ideas and development
+
+Have an idea for a plugin, or need a developer for your Minecraft server? Message me on Discord: `bacicly`
+
+For bugs and feature requests in SOULS, opening an issue on this repo works too.
+
 ## How it works
 
 - A new player gets `souls.starting` Souls (10 by default).
