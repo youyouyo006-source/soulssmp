@@ -17,7 +17,7 @@ Don't open a public issue for a security problem. Use GitHub's private vulnerabi
 2. Click **Report a vulnerability**.
 3. Fill in the advisory draft with the details below. Only you and the maintainer can see it.
 
-If the **Report a vulnerability** button isn't available, open a normal issue that says you have a security report, without any exploit details, and we'll sort out a private channel.
+GitHub only offers the **Report a vulnerability** button on public repositories with private vulnerability reporting enabled. If the button isn't there, open a normal issue that says you have a security report, without any exploit details, and we'll sort out a private channel.
 
 ### What to include
 
